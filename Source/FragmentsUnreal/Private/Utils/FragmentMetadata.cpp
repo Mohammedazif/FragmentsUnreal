@@ -566,7 +566,7 @@ namespace
 }
 
 TArray<int64> UE::Fragments::Metadata::FindItemsByAttribute(
-	UFragmentModelWrapper* Wrapper, const FString& AttributeName, const FString& AttributeValue, bool bExactMatch)
+	UFragmentModelWrapper* Wrapper, const FString& AttributeName, const FString& WantedValue, bool bExactMatch)
 {
 	TArray<int64> Found;
 	if (!Wrapper || !Wrapper->GetParsedModel() || !Wrapper->GetParsedModel()->local_ids() || AttributeName.IsEmpty())
@@ -574,7 +574,7 @@ TArray<int64> UE::Fragments::Metadata::FindItemsByAttribute(
 		return Found;
 	}
 
-	const FString CacheKey = AttributeName + TEXT("\x1f") + AttributeValue + TEXT("\x1f") + (bExactMatch ? TEXT("1") : TEXT("0"));
+	const FString CacheKey = AttributeName + TEXT("\x1f") + WantedValue + TEXT("\x1f") + (bExactMatch ? TEXT("1") : TEXT("0"));
 	if (const TArray<int64>* Cached = Wrapper->FindAttributeQuery(CacheKey))
 	{
 		return *Cached;
@@ -587,7 +587,7 @@ TArray<int64> UE::Fragments::Metadata::FindItemsByAttribute(
 		bool bMatched = false;
 		for (const FItemAttribute& Attribute : AttributesOf(Wrapper, LocalId))
 		{
-			if (RowMatches(Attribute, AttributeName, AttributeValue, bExactMatch))
+			if (RowMatches(Attribute, AttributeName, WantedValue, bExactMatch))
 			{
 				bMatched = true;
 				break;
@@ -611,7 +611,7 @@ TArray<int64> UE::Fragments::Metadata::FindItemsByAttribute(
 				{
 					for (const FItemAttribute& Row : Set.Rows)
 					{
-						if (RowMatches(Row, AttributeName, AttributeValue, bExactMatch))
+						if (RowMatches(Row, AttributeName, WantedValue, bExactMatch))
 						{
 							bMatched = true;
 							break;
