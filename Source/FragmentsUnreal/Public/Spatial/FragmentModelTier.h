@@ -30,6 +30,9 @@ namespace FragmentModelTier
 		/** Any cell of this model hidden by a floor filter. */
 		bool bAnyCellFloorFiltered = false;
 
+		/** An isolate is active: the proxy would show the elements it hides. */
+		bool bIsolateActive = false;
+
 		/** Click override (see UFragmentRegistrationManager::PromoteModelFromProxyHit). */
 		bool bPromoteOverride = false;
 
@@ -40,10 +43,10 @@ namespace FragmentModelTier
 		ETier Current = ETier::Proxy;
 	};
 
-	/** Both overrides force Cells. There is deliberately no override that forces Proxy. */
+	/** The filters and the click override force Cells. There is deliberately no override that forces Proxy. */
 	inline ETier Decide(const FDecisionInputs& In)
 	{
-		if (In.bAnyCellFloorFiltered || In.bPromoteOverride || !In.bProxyAvailable)
+		if (In.bAnyCellFloorFiltered || In.bIsolateActive || In.bPromoteOverride || !In.bProxyAvailable)
 		{
 			return ETier::Cells;
 		}

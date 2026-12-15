@@ -2821,6 +2821,14 @@ void UFragmentsImporter::FinalizeSingleHISMBucket(const FFragBucketKey& Key, con
 			FBIMSourceColor{ FirstItem.R, FirstItem.G, FirstItem.B, FirstItem.A, FirstItem.bIsGlass });
 	}
 
+	// Instances that stream in while an isolate is active start hidden when it leaves them out.
+	UFragmentModelWrapper* const* FilterWrapperPtr = FragmentModels.Find(CurrentBucketRoot->GetModelGuid());
+	const UFragmentModelWrapper* FilterWrapper = FilterWrapperPtr ? *FilterWrapperPtr : nullptr;
+	auto InitialSlot1 = [FilterWrapper](int64 LocalId)
+	{
+		return (FilterWrapper && FilterWrapper->IsHiddenByIsolate(LocalId)) ? 1.f : 0.f;
+	};
+
 	// ADD INSTANCES (shared path for both new and existing HISMCs)
 
 	// Collect transforms relative to bucket root (mirrors AddHISMInstance)
@@ -2861,7 +2869,7 @@ void UFragmentsImporter::FinalizeSingleHISMBucket(const FFragBucketKey& Key, con
 				const int32 Idx = InstanceIndices[i];
 
 				HISM->SetCustomDataValue(Idx, 0, 0.f, false); // highlight slot
-				HISM->SetCustomDataValue(Idx, 1, 0.f, false); // dimmer slot (0=visible, 1=hidden, intermediate=X-ray dim)
+				HISM->SetCustomDataValue(Idx, 1, InitialSlot1(Item.LocalId), false); // dimmer slot (0=visible, 1=hidden, intermediate=X-ray dim)
 
 				LUTPtr->LocalIds[Idx] = Item.LocalId;
 				LUTPtr->FloorKeys[Idx] = Item.FloorKey;
@@ -2884,7 +2892,7 @@ void UFragmentsImporter::FinalizeSingleHISMBucket(const FFragBucketKey& Key, con
 
 			// Custom data: default to no highlight, full visibility
 			HISM->SetCustomDataValue(Idx, 0, 0.f, false); // highlight slot
-			HISM->SetCustomDataValue(Idx, 1, 0.f, false); // dimmer slot (0=visible, 1=hidden, intermediate=X-ray dim)
+			HISM->SetCustomDataValue(Idx, 1, InitialSlot1(Item.LocalId), false); // dimmer slot (0=visible, 1=hidden, intermediate=X-ray dim)
 
 			// Populate lookup maps for interaction API
 			LUT.LocalIds[Idx] = Item.LocalId;

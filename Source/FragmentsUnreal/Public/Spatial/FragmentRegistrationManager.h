@@ -117,6 +117,18 @@ struct FCellRegistrationData
 
 	/** Forces DecideCellTargetState to return Skipped regardless of distance or HotPromoteOverride. */
 	UPROPERTY() bool bFilterHidden = false;
+
+	/** An isolate keeps none of this cell: Skipped like bFilterHidden, kept separate so neither filter clears the other. */
+	UPROPERTY() bool bIsolateHidden = false;
+
+	/** An isolate keeps some of this cell: held at Active_LOD0 so slot 1 can hide the rest; a merged mesh cannot. */
+	UPROPERTY() bool bIsolateHold = false;
+
+	/** Hidden by the floor filter or by an isolate. */
+	bool IsFilterHidden() const { return bFilterHidden || bIsolateHidden; }
+
+	/** The merged mesh casts the cell's shadow only when every element in it is meant to show. */
+	bool CastsMergedShadow() const { return !IsFilterHidden() && !bIsolateHold; }
 };
 
 /** Tracks all HISMCs for a single loaded model. */
@@ -173,6 +185,12 @@ struct FModelRegistrationData
 
 	/** Click override: forces the Cells tier regardless of distance so a distant click can resolve to per-element metadata. */
 	bool bPromoteOverride = false;
+
+	/** An isolate is active: keeps the Cells tier (the LOD2 proxy shows every element) and drives the cells' isolate flags. */
+	bool bIsolateActive = false;
+
+	/** The isolate's kept elements, copied from the model wrapper so cells that stream in later get their flags. */
+	TSet<int64> IsolatedLocalIds;
 
 	/** The merged proxy static mesh component. Null if bGenerateProxyMesh was false. */
 	UPROPERTY()
@@ -264,6 +282,12 @@ public:
 
 	/** Clear floor filters for all cells on this model. */
 	void ClearFloorFilterForModel(const FString& ModelGuid);
+
+	/** Start an isolate on this model's cells (KeptLocalIds) or end it (null): sets each cell's isolate flags from how many of its instances are kept. */
+	void SetIsolateForModel(const FString& ModelGuid, const TSet<int64>* KeptLocalIds);
+
+	/** True while an isolate is active on this model's registration. False for an unknown GUID. */
+	bool IsModelIsolated(const FString& ModelGuid) const;
 
 	/** Max model tier transitions applied per UpdateRegistration tick, summed across models. */
 	UPROPERTY(EditAnywhere, Category = "Registration Streaming|HLOD",
@@ -458,6 +482,9 @@ private:
 
 	/** Populate each FCellRegistrationData::HISMCs from the stashed CellId/bIsShell on FHISMCRegistrationState. */
 	void RebuildCellHISMCIndex(struct FModelRegistrationData& ModelData);
+
+	/** Recompute every cell's isolate flags from ModelData.IsolatedLocalIds (cleared when no isolate is active). */
+	void ApplyIsolateToCells(struct FModelRegistrationData& ModelData);
 
 	/** Mirror of the file-local SetMergedShown, for the LOD2 proxy: render visibility and trace collision together. */
 	void SetProxyShown(UStaticMeshComponent* ProxyComp, bool bShown);

@@ -78,6 +78,7 @@ That's it. The prebuilt zips work in Blueprint-only projects, with no C++ to bui
 | **Instancing** | Repeated elements (windows, columns, fixtures) become instanced meshes. One shadow caster per model, and a memory budget for merged cells. | Automatic. `r.Fragments.Memory.CellBudgetMB` |
 | **BIM data** | Categories, attributes, IFC property and quantity sets, element info and model metadata. Element details include inherited property sets, material layers and classifications when the model contains them. | `GetElementDetail`, `GetItemPropertySets`, `GetCategoriesForModel` |
 | **Find and count** | Find element local IDs by attribute or storey, and count elements by category or storey. | `FindItemsByAttribute`, `FindItemsByStorey`, `GetCategoryCounts`, `GetStoreyCounts` |
+| **Isolate** | Show only some elements and hide the rest, by ID, category, storey or attribute. Works with the floor range and category filters, and `ClearFilter` brings back the view they had set. | `IsolateLocalIds`, `IsolateByCategory`, `IsolateByStorey`, `IsolateByAttribute`, `ClearFilter` |
 | **Filters and selection** | Floor ranges, category filters, ghosting and x-ray. Select an element at any distance: the model steps up its LOD until it finds what's under the cursor. | `SetFloorVisibilityRange`, `SetCategoryFilter`, `SelectAtScreenPos` |
 | **Editor panel** | Batch import with cancel, a model list that follows the level, material overrides with drag and drop, live placement fields, undo and redo. | Window → Fragments Viewer |
 

@@ -28,8 +28,10 @@ namespace UE::Fragments::FloorFilter
 	/**
 	 * The floor filter on one bucket (LocalIds[i] is instance i). It owns "hidden by floor" only: an element on a cut
 	 * floor becomes 1, one on a floor coming back goes from 1 to 0, and any other value on a showing floor (a category
-	 * dim from SetCategoryFilter or the app) is kept, so the two filters no longer undo each other.
+	 * dim from SetCategoryFilter or the app) is kept, so the two filters no longer undo each other. With IsolatedLocalIds
+	 * (an active isolate, see FragmentIsolate.h), an element outside the set stays hidden on every floor.
 	 */
 	FRAGMENTSUNREAL_API int32 ApplyToBucket(UInstancedStaticMeshComponent& Bucket, TConstArrayView<int64> LocalIds,
-		const TMap<int64, int16>& LocalIdToFloor, int32 MinFloor, int32 MaxFloor);
+		const TMap<int64, int16>& LocalIdToFloor, int32 MinFloor, int32 MaxFloor,
+		const TSet<int64>* IsolatedLocalIds = nullptr);
 }

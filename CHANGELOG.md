@@ -29,6 +29,15 @@
   name is compared without case. An empty value matches every element that has
   that attribute. A storey match includes the storey itself and the elements
   contained in it. Two storeys that share a name both match.
+- `IsolateLocalIds`, `IsolateByCategory`, `IsolateByStorey` and
+  `IsolateByAttribute` show only the matching elements, and `ClearFilter` ends
+  the isolate. Only the elements whose state changes are written. Hidden
+  elements stay hidden through floor and category filter changes, and
+  `ClearFilter` brings back the floor range and category filter that were set.
+  A cell with nothing kept is skipped. A cell with some elements kept stays at
+  full detail, and the model stays off its LOD2 proxy while an isolate is
+  active. Elements that load later start hidden if the isolate leaves them out.
+  `ResolveHitToLocalId` no longer returns an element that is fully hidden.
 
 ## [1.0.0] - 2026-10-23
 

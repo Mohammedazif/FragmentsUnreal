@@ -101,6 +101,20 @@ public:
 	const TMap<int64, FString>& GetStoreyNames() const { return LocalIdToStoreyName; }
 	void SetStoreyNames(TMap<int64, FString> Names);
 
+	// Filter layers on custom data slot 1 (see FragmentIsolate.h). Cleared by ResetWrapper.
+
+	/** The isolate's kept elements, or null when no isolate is active. */
+	const TSet<int64>* GetIsolatedLocalIds() const { return bIsolateActive ? &IsolatedLocalIds : nullptr; }
+	/** True when an active isolate leaves this element out. */
+	bool IsHiddenByIsolate(int64 LocalId) const { return bIsolateActive && !IsolatedLocalIds.Contains(LocalId); }
+	/** Starts (bActive) or ends the isolate and returns the previous kept set; read GetIsolatedLocalIds first for whether one was active. */
+	TSet<int64> ExchangeIsolate(bool bActive, TSet<int64>&& Kept);
+	/** The last SetFloorVisibilityRange and SetCategoryFilter, so ending an isolate gives an element back what they want. */
+	void RememberFloorRange(int32 MinFloor, int32 MaxFloor);
+	void RememberCategoryFilter(TSet<FString>&& VisibleCategories, float DimmedAlpha);
+	/** Slot 1 for an element from the floor and category layers alone: the larger of the two, 0 when neither is set. */
+	float FilterValueWithoutIsolate(int64 LocalId);
+
 	/** LocalId → hierarchy item. */
 	FFragmentItem* FindItemByLocalId(int64 LocalId);
 
@@ -158,4 +172,15 @@ public:
 	/** How LoadFragment placed this model, copied onto the editor root so a reload places it the same way. */
 	EFragmentOriginMode OriginMode = EFragmentOriginMode::UseWorldOrigin;
 	FTransform OriginBase = FTransform::Identity;
+
+private:
+	// Filter layers; see the accessors above.
+	TSet<int64> IsolatedLocalIds;
+	bool bIsolateActive = false;
+	bool bFloorRangeSet = false;
+	int32 FilterMinFloor = 0;
+	int32 FilterMaxFloor = 0;
+	bool bCategoryFilterSet = false;
+	TSet<FString> FilterVisibleCategories;
+	float FilterDimmedAlpha = 0.0f;
 };

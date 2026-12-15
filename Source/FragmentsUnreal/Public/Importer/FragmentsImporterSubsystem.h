@@ -158,6 +158,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
 	void SetCategoryFilter(const FString& ModelGuid, const TArray<FString>& VisibleCategories, float DimmedAlpha);
 
+	/** Show only these elements and hide the rest. The floor range and category filter still apply to what is shown. A new isolate replaces the last one; ClearFilter ends it. */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
+	void IsolateLocalIds(const FString& ModelGuid, const TArray<int64>& LocalIds);
+
+	/** IsolateLocalIds with the elements of one IFC category, compared without case (GetElementsByCategory). */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
+	void IsolateByCategory(const FString& ModelGuid, const FString& Category);
+
+	/** IsolateLocalIds with a storey and the elements on it (FindItemsByStorey). */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
+	void IsolateByStorey(const FString& ModelGuid, const FString& StoreyName);
+
+	/** IsolateLocalIds with the elements FindItemsByAttribute returns. */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
+	void IsolateByAttribute(const FString& ModelGuid, const FString& AttributeName, const FString& AttributeValue, bool bExactMatch = true);
+
+	/** End the isolate. Hidden elements come back as the floor range and category filter want them; those two filters are left as they are. */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
+	void ClearFilter(const FString& ModelGuid);
+
+	/** Start an isolate with KeptLocalIds, or end it with null. Writes only the instances whose state changes and returns how many; the cells follow on the next registration tick. */
+	int32 SetIsolate(const FString& ModelGuid, const TArray<int64>* KeptLocalIds);
+
 	/** Dump unique IFC category strings (with per-category element counts) for loaded models to the Output Log. */
 	UFUNCTION(BlueprintCallable, Category = "Fragments|Debug")
 	void DumpCategories(const FString& ModelGuidOrEmpty) const;

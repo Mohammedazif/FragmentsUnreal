@@ -17,6 +17,7 @@
 #include "Importer/FragmentsImporterSubsystem.h"
 #include "Importer/FragmentsImporter.h"
 #include "Importer/FragmentModelWrapper.h"
+#include "Importer/FragmentIsolate.h"
 #include "Spatial/FragmentProxyTiers.h"
 #include "Spatial/FragmentScreenSpaceError.h"
 #include "Spatial/FragmentCellLodCombine.h"
@@ -69,8 +70,8 @@ namespace
 			return bHasMerged ? ECellLodState::Merged_LOD1 : ECellLodState::Active_LOD0;
 		}
 
-		// User-driven floor filter wins over distance and HotPromoteOverride.
-		if (Cell.bFilterHidden)
+		// User-driven floor filter (or an isolate that keeps none of the cell) wins over distance and HotPromoteOverride.
+		if (Cell.IsFilterHidden())
 		{
 			return ECellLodState::Skipped;
 		}
@@ -86,8 +87,8 @@ namespace
 			return ECellLodState::Skipped;
 		}
 
-		// Keep explicitly promoted cells at full detail.
-		if (Cell.HotPromoteOverride)
+		// Keep explicitly promoted cells, and cells an isolate keeps only part of, at full detail.
+		if (Cell.HotPromoteOverride || Cell.bIsolateHold)
 		{
 			return ECellLodState::Active_LOD0;
 		}
@@ -479,6 +480,13 @@ void UFragmentRegistrationManager::RegisterModel(AFragment* BucketRoot, bool bHa
 				*ModelData.ModelGuid);
 		}
 
+		// An isolate set before this registration (or kept across a re-registration) lives on the wrapper.
+		if (const TSet<int64>* Kept = Wrapper ? Wrapper->GetIsolatedLocalIds() : nullptr)
+		{
+			ModelData.bIsolateActive = true;
+			ModelData.IsolatedLocalIds = *Kept;
+		}
+
 		// Mark all cells as in-flight.
 		for (FCellRegistrationData& CRD : ModelData.ShellCells)
 		{
@@ -501,6 +509,10 @@ void UFragmentRegistrationManager::RegisterModel(AFragment* BucketRoot, bool bHa
 
 	// Shell pass. RegisterNewComponents calls this again to pick up interiors.
 	RebuildCellHISMCIndex(ModelData);
+	if (ModelData.bIsolateActive)
+	{
+		ApplyIsolateToCells(ModelData);
+	}
 
 	// Proxy component handling
 	if (InProxyComponent)
@@ -695,7 +707,7 @@ void UFragmentRegistrationManager::ResetCellsForProxyMode(FModelRegistrationData
 	{
 		for (FCellRegistrationData& Cell : Cells)
 		{
-			if (Cell.bFilterHidden) continue;
+			if (Cell.IsFilterHidden()) continue;
 			SetMergedShown(Cell.MergedComponent, false);
 			// false, NOT true.
 			SetCellHISMCsVisible(Cell, false);
@@ -724,7 +736,7 @@ bool UFragmentRegistrationManager::ApplyModelTierTransition(
 		{
 			for (FCellRegistrationData& Cell : Cells)
 			{
-				if (Cell.bFilterHidden) continue;
+				if (Cell.IsFilterHidden()) continue;
 				SetMergedShown(Cell.MergedComponent, true);
 				Cell.LodState = ECellLodState::Merged_LOD1;
 			}
@@ -791,7 +803,7 @@ void UFragmentRegistrationManager::ApplyModelShadowOwnership(
 		for (FCellRegistrationData& Cell : Cells)
 		{
 			// A floor-filtered cell stays dark regardless of tier: the user hid it.
-			SetMergedShadowEnabled(Cell.MergedComponent, bCellsCast && !Cell.bFilterHidden);
+			SetMergedShadowEnabled(Cell.MergedComponent, bCellsCast && Cell.CastsMergedShadow());
 		}
 	};
 	ApplyToTable(ModelData.ShellCells);
@@ -1025,6 +1037,12 @@ void UFragmentRegistrationManager::RegisterNewComponents(AFragment* BucketRoot, 
 
 		// Interior pass. Re-walks shell HISMCs (no-op via AddUnique).
 		RebuildCellHISMCIndex(*ModelData);
+
+		// Cells that streamed in during an isolate get their flags like the rest.
+		if (ModelData->bIsolateActive)
+		{
+			ApplyIsolateToCells(*ModelData);
+		}
 
 		UE_LOG(LogFragments, Verbose, TEXT("RegisterNewComponents: Added %d new HISMCs for model %s (total: %d; ShellCells=%d InteriorCells=%d HISMCs=%d)"),
 			NewCount, *BucketRoot->GetModelGuid(), ModelData->Components.Num(),
@@ -1405,6 +1423,7 @@ void UFragmentRegistrationManager::UpdateRegistration(
 			In.ThresholdPx             = SseThreshold;
 			In.CoarsenFactor           = CoarsenFactor;
 			In.bAnyCellFloorFiltered   = (ModelData.FloorFilteredCellCount > 0);
+			In.bIsolateActive          = ModelData.bIsolateActive;
 			In.bPromoteOverride        = ModelData.bPromoteOverride;
 			In.bProxyAvailable         = IsValid(ModelData.ProxyComponent);
 			In.Current                 = ModelData.Tier;
@@ -1936,7 +1955,7 @@ void UFragmentRegistrationManager::ShowModelAtCurrentTier(FModelRegistrationData
 		{
 			for (FCellRegistrationData& Cell : Cells)
 			{
-				if (Cell.bFilterHidden || Cell.LodState == ECellLodState::Skipped)
+				if (Cell.IsFilterHidden() || Cell.LodState == ECellLodState::Skipped)
 				{
 					SetCellHISMCsVisible(Cell, false);
 					SetMergedShown(Cell.MergedComponent, false);
@@ -2150,7 +2169,7 @@ void UFragmentRegistrationManager::AttachMergedComponent(
 	MergedComp->bAffectDynamicIndirectLighting = false;
 	// Pre-attach race: bFilterHidden or a user hide may have landed while MergedComponent was null.
 	SetMergedShadowEnabled(MergedComp,
-		Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier) && !Dest->bFilterHidden);
+		Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier) && Dest->CastsMergedShadow());
 
 	MergedComp->AttachToComponent(
 		Model->BucketRoot->GetRootComponent(),
@@ -2216,7 +2235,7 @@ void UFragmentRegistrationManager::SetFloorFilterForModel(
 						Cell.bFilterHidden = bNewHidden;
 					}
 					SetMergedShadowEnabled(Cell.MergedComponent,
-						Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier) && bVisible);
+						Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier) && Cell.CastsMergedShadow());
 				}
 			}
 		};
@@ -2258,7 +2277,7 @@ void UFragmentRegistrationManager::ClearFloorFilterForModel(const FString& Model
 			{
 				Cell.bFilterHidden = false;
 				SetMergedShadowEnabled(Cell.MergedComponent,
-					Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier));
+					Model->bUserVisible && FragmentModelTier::ShouldCellsCast(Model->Tier) && Cell.CastsMergedShadow());
 			}
 		};
 	ClearTable(Model->ShellCells);
@@ -2270,6 +2289,82 @@ void UFragmentRegistrationManager::ClearFloorFilterForModel(const FString& Model
 
 	UE_LOG(LogFragments, Verbose,
 		TEXT("[FloorFilter] ClearFloorFilterForModel guid=%s"), *ModelGuid);
+}
+
+void UFragmentRegistrationManager::SetIsolateForModel(const FString& ModelGuid, const TSet<int64>* KeptLocalIds)
+{
+	FModelRegistrationData* Model = FindModelByGuid(ModelGuid);
+	if (!Model) return;
+
+	Model->bIsolateActive = KeptLocalIds != nullptr;
+	Model->IsolatedLocalIds = KeptLocalIds ? *KeptLocalIds : TSet<int64>();
+	ApplyIsolateToCells(*Model);
+
+	UE_LOG(LogFragments, Verbose,
+		TEXT("[Isolate] SetIsolateForModel guid=%s active=%d kept=%d"),
+		*ModelGuid, Model->bIsolateActive ? 1 : 0, Model->IsolatedLocalIds.Num());
+}
+
+bool UFragmentRegistrationManager::IsModelIsolated(const FString& ModelGuid) const
+{
+	for (const FModelRegistrationData& Model : RegisteredModels)
+	{
+		if (Model.ModelGuid == ModelGuid)
+		{
+			return Model.bIsolateActive;
+		}
+	}
+	return false;
+}
+
+void UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& ModelData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FragRegMgr_ApplyIsolateToCells);
+
+	const TSet<int64>* Kept = ModelData.bIsolateActive ? &ModelData.IsolatedLocalIds : nullptr;
+	const bool bCellsCast = ModelData.bUserVisible && FragmentModelTier::ShouldCellsCast(ModelData.Tier);
+	TArray<int64> LocalIds;
+	int32 HiddenCells = 0;
+	int32 HeldCells = 0;
+
+	using UE::Fragments::Isolate::ECellKeep;
+	auto ApplyToTable = [&](TArray<FCellRegistrationData>& Cells)
+	{
+		for (FCellRegistrationData& Cell : Cells)
+		{
+			ECellKeep Keep = ECellKeep::All;
+			if (Kept && IsValid(ModelData.BucketRoot))
+			{
+				// Count instances, not elements: what has to be hidden is what is drawn.
+				int32 Total = 0;
+				int32 KeptCount = 0;
+				for (const TObjectPtr<UHierarchicalInstancedStaticMeshComponent>& H : Cell.HISMCs)
+				{
+					if (!IsValid(H)) continue;
+					ModelData.BucketRoot->GetAllLocalIdsForBucket(H, LocalIds);
+					Total += LocalIds.Num();
+					for (int64 LocalId : LocalIds)
+					{
+						KeptCount += Kept->Contains(LocalId) ? 1 : 0;
+					}
+				}
+				Keep = UE::Fragments::Isolate::DecideCell(KeptCount, Total);
+			}
+			Cell.bIsolateHidden = Keep == ECellKeep::None;
+			Cell.bIsolateHold = Keep == ECellKeep::Some;
+			HiddenCells += Cell.bIsolateHidden ? 1 : 0;
+			HeldCells += Cell.bIsolateHold ? 1 : 0;
+			SetMergedShadowEnabled(Cell.MergedComponent, bCellsCast && Cell.CastsMergedShadow());
+		}
+	};
+	ApplyToTable(ModelData.ShellCells);
+	ApplyToTable(ModelData.InteriorCells);
+
+	bForceNextUpdate = true;
+	bBypassTransitionCapNextTick = true;
+
+	UE_LOG(LogFragments, Verbose,
+		TEXT("[Isolate] %s: %d cell(s) hidden, %d held at LOD0"), *ModelData.ModelGuid, HiddenCells, HeldCells);
 }
 
 #if !UE_BUILD_SHIPPING

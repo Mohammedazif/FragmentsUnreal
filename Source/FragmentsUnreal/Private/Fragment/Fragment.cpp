@@ -496,6 +496,10 @@ bool AFragment::ResolveHitToLocalId(const FHitResult& Hit, int64& OutLocalId) co
 		{
 			OutLocalId = Arr->LocalIds[Idx];
 			if (Root->HiddenElementLocalIds.Contains(OutLocalId)) return false;
+			// Hidden through slot 1 (an isolate or a floor filter): still in the trace, but not there to pick.
+			const int32 SlotIdx = Idx * HISM->NumCustomDataFloats + 1;
+			if (HISM->NumCustomDataFloats > 1 && HISM->PerInstanceSMCustomData.IsValidIndex(SlotIdx)
+				&& HISM->PerInstanceSMCustomData[SlotIdx] >= 1.0f) return false;
 			return true;
 		}
 	}

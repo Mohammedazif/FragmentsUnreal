@@ -47,16 +47,21 @@ namespace UE::Fragments::FloorFilter
 	}
 
 	int32 ApplyToBucket(UInstancedStaticMeshComponent& Bucket, TConstArrayView<int64> LocalIds,
-		const TMap<int64, int16>& LocalIdToFloor, int32 MinFloor, int32 MaxFloor)
+		const TMap<int64, int16>& LocalIdToFloor, int32 MinFloor, int32 MaxFloor,
+		const TSet<int64>* IsolatedLocalIds)
 	{
 		// The floor filter owns "hidden by floor" (1) only: a cut floor becomes 1, a floor coming back goes from 1 to 0,
-		// and any other value on a showing floor (a category dim) is left as it is.
+		// and any other value on a showing floor (a category dim) is left as it is. An isolate's hidden elements stay 1.
 		const int32 Stride = Bucket.NumCustomDataFloats;
 		return WriteSlot(Bucket, LocalIds.Num(), [&](int32 i)
 		{
 			const float Hidden = SlotValue(LocalIdToFloor.Find(LocalIds[i]), MinFloor, MaxFloor);
+			if (Hidden > 0.f || (IsolatedLocalIds && !IsolatedLocalIds->Contains(LocalIds[i])))
+			{
+				return 1.f;
+			}
 			const float Current = Bucket.PerInstanceSMCustomData[i * Stride + HiddenSlot];
-			return Hidden > 0.f ? Hidden : (Current >= 1.f ? 0.f : Current);
+			return Current >= 1.f ? 0.f : Current;
 		});
 	}
 }

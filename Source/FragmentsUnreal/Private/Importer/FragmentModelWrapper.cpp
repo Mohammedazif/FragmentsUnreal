@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Utils/FragmentsLog.h"
 #include "Utils/FragmentsUtils.h"
+#include "Importer/FragmentFloorFilter.h"
 
 #include <algorithm>
 
@@ -48,6 +49,49 @@ void UFragmentModelWrapper::ResetWrapper()
 	LocalIdToFlatIndex.Empty();
 	LocalIdToItem.Empty();
 	ClearRelationIndex();
+
+	IsolatedLocalIds.Empty();
+	bIsolateActive = false;
+	bFloorRangeSet = false;
+	bCategoryFilterSet = false;
+	FilterVisibleCategories.Empty();
+}
+
+TSet<int64> UFragmentModelWrapper::ExchangeIsolate(bool bActive, TSet<int64>&& Kept)
+{
+	TSet<int64> Previous = MoveTemp(IsolatedLocalIds);
+	IsolatedLocalIds = bActive ? MoveTemp(Kept) : TSet<int64>();
+	bIsolateActive = bActive;
+	return Previous;
+}
+
+void UFragmentModelWrapper::RememberFloorRange(int32 MinFloor, int32 MaxFloor)
+{
+	bFloorRangeSet = true;
+	FilterMinFloor = MinFloor;
+	FilterMaxFloor = MaxFloor;
+}
+
+void UFragmentModelWrapper::RememberCategoryFilter(TSet<FString>&& VisibleCategories, float DimmedAlpha)
+{
+	bCategoryFilterSet = true;
+	FilterVisibleCategories = MoveTemp(VisibleCategories);
+	FilterDimmedAlpha = DimmedAlpha;
+}
+
+float UFragmentModelWrapper::FilterValueWithoutIsolate(int64 LocalId)
+{
+	const float Floor = bFloorRangeSet
+		? UE::Fragments::FloorFilter::SlotValue(LocalIdToFloor.Find(LocalId), FilterMinFloor, FilterMaxFloor)
+		: 0.0f;
+	float Category = 0.0f;
+	if (bCategoryFilterSet)
+	{
+		// Same lookup and rule as SetCategoryFilter: an element whose category is not listed is dimmed.
+		const FFragmentItem* Item = FindItemByLocalId(LocalId);
+		Category = FilterVisibleCategories.Contains(Item ? Item->Category : FString()) ? 0.0f : FilterDimmedAlpha;
+	}
+	return FMath::Max(Floor, Category);
 }
 
 void UFragmentModelWrapper::ClearRelationIndex()
