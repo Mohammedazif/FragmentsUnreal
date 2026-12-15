@@ -521,7 +521,7 @@ void UFragmentsImporterSubsystem::SetFloorVisibilityRange(const FString& ModelGu
     const TMap<int64, int16>& FloorMap = Wrapper->LocalIdToFloor;
     // Remembered so ending an isolate gives an element back what this range wants.
     Wrapper->RememberFloorRange(MinFloor, MaxFloor);
-    const TSet<int64>* Isolated = Wrapper->GetIsolatedLocalIds();
+    const TSet<int64>* Isolated = BucketRoot->GetIsolateKeptLocalIds();
 
     // Only the instances whose floor flips are written, and (5.4+) as instance updates: no bucket's render state is rebuilt.
     TRACE_CPUPROFILER_EVENT_SCOPE(Fragments_SetFloorVisibilityRange);
@@ -646,7 +646,7 @@ void UFragmentsImporterSubsystem::SetCategoryFilter(const FString& ModelGuid, co
     }
 
     // An isolate's hidden elements stay hidden under any category view.
-    const TSet<int64>* Isolated = Wrapper->GetIsolatedLocalIds();
+    const TSet<int64>* Isolated = BucketRoot->GetIsolateKeptLocalIds();
 
     // Only the instances whose value changes are written, and (5.4+) as instance updates: no bucket's render state is rebuilt.
     TRACE_CPUPROFILER_EVENT_SCOPE(Fragments_SetCategoryFilter);
@@ -725,7 +725,15 @@ int32 UFragmentsImporterSubsystem::SetIsolate(const FString& ModelGuid, const TA
         return 0;
     }
 
-    const bool bWasActive = Wrapper->GetIsolatedLocalIds() != nullptr;
+    AFragment* BucketRoot = Wrapper->GetSpawnedFragment();
+    if (!IsValid(BucketRoot))
+    {
+        UE_LOG(LogFragments, Warning,
+            TEXT("[Fragments.Visibility] Isolate: model %s has no spawned BucketRoot"), *ModelGuid);
+        return 0;
+    }
+
+    const bool bWasActive = BucketRoot->GetIsolateKeptLocalIds() != nullptr;
     if (!bWasActive && !KeptLocalIds)
     {
         return 0;   // ClearFilter with no isolate: nothing to restore
@@ -737,42 +745,26 @@ int32 UFragmentsImporterSubsystem::SetIsolate(const FString& ModelGuid, const TA
         Kept.Reserve(KeptLocalIds->Num());
         Kept.Append(*KeptLocalIds);
     }
-    const TSet<int64> Before = Wrapper->ExchangeIsolate(KeptLocalIds != nullptr, MoveTemp(Kept));
-    const TSet<int64>* After = Wrapper->GetIsolatedLocalIds();
+    const TSet<int64> Before = BucketRoot->ExchangeIsolate(KeptLocalIds != nullptr, MoveTemp(Kept));
 
     // Only the instances whose isolate state flips are written, as instance updates (5.4+), like the floor filter.
     TRACE_CPUPROFILER_EVENT_SCOPE(Fragments_SetIsolate);
-    int32 ChangedInstances = 0;
     int32 ChangedBuckets = 0;
-    if (AFragment* BucketRoot = Wrapper->GetSpawnedFragment(); IsValid(BucketRoot))
-    {
-        TArray<int64> LocalIds;
-        for (const TPair<FFragBucketKey, UHierarchicalInstancedStaticMeshComponent*>& Pair : BucketRoot->GetBuckets())
-        {
-            UHierarchicalInstancedStaticMeshComponent* HISMC = Pair.Value;
-            if (!IsValid(HISMC)) continue;
-
-            BucketRoot->GetAllLocalIdsForBucket(HISMC, LocalIds);
-            if (LocalIds.Num() == 0) continue;
-
-            const int32 Changed = UE::Fragments::Isolate::ApplyToBucket(*HISMC, LocalIds,
-                bWasActive ? &Before : nullptr, After,
-                [Wrapper](int64 LocalId) { return Wrapper->FilterValueWithoutIsolate(LocalId); });
-            ChangedInstances += Changed;
-            ChangedBuckets += Changed > 0 ? 1 : 0;
-        }
-    }
+    const int32 ChangedInstances = UE::Fragments::Isolate::ApplyToRoot(*BucketRoot, bWasActive ? &Before : nullptr,
+        [Wrapper](int64 LocalId) { return Wrapper->FilterValueWithoutIsolate(LocalId); }, &ChangedBuckets);
 
     // Merged cells and the LOD2 proxy cannot hide one element: the registration skips or holds cells instead.
+    UE::Fragments::Isolate::FCellCounts Cells;
     if (UFragmentRegistrationManager* RegMgr = Importer ? Importer->GetRegistrationManager() : nullptr)
     {
-        RegMgr->SetIsolateForModel(ModelGuid, After);
+        Cells = RegMgr->RefreshIsolateForModel(ModelGuid);
     }
 
+    const TSet<int64>* After = BucketRoot->GetIsolateKeptLocalIds();
     UE_LOG(LogFragments, Display,
-        TEXT("[Fragments.Visibility] %s for model %s: %d element(s) kept, %d instance(s) in %d bucket(s) changed"),
+        TEXT("[Fragments.Visibility] %s for model %s: %d element(s) kept, %d instance(s) in %d bucket(s) changed, %d cell(s) skipped, %d held at LOD0"),
         After ? TEXT("Isolate") : TEXT("ClearFilter"), *ModelGuid, After ? After->Num() : 0,
-        ChangedInstances, ChangedBuckets);
+        ChangedInstances, ChangedBuckets, Cells.Hidden, Cells.Held);
     return ChangedInstances;
 }
 

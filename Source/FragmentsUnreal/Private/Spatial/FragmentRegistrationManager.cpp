@@ -52,7 +52,7 @@ static TAutoConsoleVariable<int32> CVarModelTierTransitionsPerTick(
 TRACE_DECLARE_INT_COUNTER(FragRegMgr_CellTransitionsAppliedThisTick,
 	TEXT("FragRegMgr/CellTransitionsAppliedThisTick"));
 
-namespace
+namespace UE::Fragments::CellLod
 {
 	/** Compute the target ECellLodState for a cell given camera position, frustum, and the promote distance. */
 	ECellLodState DecideCellTargetState(
@@ -111,7 +111,10 @@ namespace
 
 		return UE::Fragments::CellLod::ResolveDistanceBand(Cell.LodState, Dist, LowerBound, UpperBound);
 	}
+}
 
+namespace
+{
 	/** Toggles every HISMC owned by a cell in lockstep with the cell's merged proxy. */
 	void SetCellHISMCsVisible(FCellRegistrationData& Cell, bool bVisible)
 	{
@@ -480,13 +483,6 @@ void UFragmentRegistrationManager::RegisterModel(AFragment* BucketRoot, bool bHa
 				*ModelData.ModelGuid);
 		}
 
-		// An isolate set before this registration (or kept across a re-registration) lives on the wrapper.
-		if (const TSet<int64>* Kept = Wrapper ? Wrapper->GetIsolatedLocalIds() : nullptr)
-		{
-			ModelData.bIsolateActive = true;
-			ModelData.IsolatedLocalIds = *Kept;
-		}
-
 		// Mark all cells as in-flight.
 		for (FCellRegistrationData& CRD : ModelData.ShellCells)
 		{
@@ -509,7 +505,8 @@ void UFragmentRegistrationManager::RegisterModel(AFragment* BucketRoot, bool bHa
 
 	// Shell pass. RegisterNewComponents calls this again to pick up interiors.
 	RebuildCellHISMCIndex(ModelData);
-	if (ModelData.bIsolateActive)
+	// An isolate set on the bucket root before this registration (a re-registration keeps the root).
+	if (BucketRoot->GetIsolateKeptLocalIds())
 	{
 		ApplyIsolateToCells(ModelData);
 	}
@@ -1365,7 +1362,7 @@ void UFragmentRegistrationManager::UpdateRegistration(
 			PerView.Reset();
 			for (const FFragmentViewInfo& V : Views)
 			{
-				PerView.Add(DecideCellTargetState(
+				PerView.Add(UE::Fragments::CellLod::DecideCellTargetState(
 					Cell, V.CameraLocation, V.ViewFrustum,
 					bEnableFrustumCulling && V.bHaveFrustum, PromoteCm, HysteresisCm));
 			}
@@ -2291,18 +2288,10 @@ void UFragmentRegistrationManager::ClearFloorFilterForModel(const FString& Model
 		TEXT("[FloorFilter] ClearFloorFilterForModel guid=%s"), *ModelGuid);
 }
 
-void UFragmentRegistrationManager::SetIsolateForModel(const FString& ModelGuid, const TSet<int64>* KeptLocalIds)
+UE::Fragments::Isolate::FCellCounts UFragmentRegistrationManager::RefreshIsolateForModel(const FString& ModelGuid)
 {
 	FModelRegistrationData* Model = FindModelByGuid(ModelGuid);
-	if (!Model) return;
-
-	Model->bIsolateActive = KeptLocalIds != nullptr;
-	Model->IsolatedLocalIds = KeptLocalIds ? *KeptLocalIds : TSet<int64>();
-	ApplyIsolateToCells(*Model);
-
-	UE_LOG(LogFragments, Verbose,
-		TEXT("[Isolate] SetIsolateForModel guid=%s active=%d kept=%d"),
-		*ModelGuid, Model->bIsolateActive ? 1 : 0, Model->IsolatedLocalIds.Num());
+	return Model ? ApplyIsolateToCells(*Model) : UE::Fragments::Isolate::FCellCounts();
 }
 
 bool UFragmentRegistrationManager::IsModelIsolated(const FString& ModelGuid) const
@@ -2317,15 +2306,15 @@ bool UFragmentRegistrationManager::IsModelIsolated(const FString& ModelGuid) con
 	return false;
 }
 
-void UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& ModelData)
+UE::Fragments::Isolate::FCellCounts UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& ModelData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FragRegMgr_ApplyIsolateToCells);
 
-	const TSet<int64>* Kept = ModelData.bIsolateActive ? &ModelData.IsolatedLocalIds : nullptr;
+	const TSet<int64>* Kept = IsValid(ModelData.BucketRoot) ? ModelData.BucketRoot->GetIsolateKeptLocalIds() : nullptr;
+	ModelData.bIsolateActive = Kept != nullptr;
 	const bool bCellsCast = ModelData.bUserVisible && FragmentModelTier::ShouldCellsCast(ModelData.Tier);
 	TArray<int64> LocalIds;
-	int32 HiddenCells = 0;
-	int32 HeldCells = 0;
+	UE::Fragments::Isolate::FCellCounts Counts;
 
 	using UE::Fragments::Isolate::ECellKeep;
 	auto ApplyToTable = [&](TArray<FCellRegistrationData>& Cells)
@@ -2333,7 +2322,7 @@ void UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& M
 		for (FCellRegistrationData& Cell : Cells)
 		{
 			ECellKeep Keep = ECellKeep::All;
-			if (Kept && IsValid(ModelData.BucketRoot))
+			if (Kept)
 			{
 				// Count instances, not elements: what has to be hidden is what is drawn.
 				int32 Total = 0;
@@ -2352,8 +2341,8 @@ void UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& M
 			}
 			Cell.bIsolateHidden = Keep == ECellKeep::None;
 			Cell.bIsolateHold = Keep == ECellKeep::Some;
-			HiddenCells += Cell.bIsolateHidden ? 1 : 0;
-			HeldCells += Cell.bIsolateHold ? 1 : 0;
+			Counts.Hidden += Cell.bIsolateHidden ? 1 : 0;
+			Counts.Held += Cell.bIsolateHold ? 1 : 0;
 			SetMergedShadowEnabled(Cell.MergedComponent, bCellsCast && Cell.CastsMergedShadow());
 		}
 	};
@@ -2364,7 +2353,9 @@ void UFragmentRegistrationManager::ApplyIsolateToCells(FModelRegistrationData& M
 	bBypassTransitionCapNextTick = true;
 
 	UE_LOG(LogFragments, Verbose,
-		TEXT("[Isolate] %s: %d cell(s) hidden, %d held at LOD0"), *ModelData.ModelGuid, HiddenCells, HeldCells);
+		TEXT("[Isolate] %s: active=%d, %d cell(s) hidden, %d held at LOD0"),
+		*ModelData.ModelGuid, ModelData.bIsolateActive ? 1 : 0, Counts.Hidden, Counts.Held);
+	return Counts;
 }
 
 #if !UE_BUILD_SHIPPING

@@ -1,7 +1,8 @@
 // Copyright 2026 Jairo Andres Basto Picott and Arkoun Merchant
 
 #include "Importer/FragmentIsolate.h"
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Fragment/Fragment.h"
 #include "Importer/FragmentFloorFilter.h"
 #include "Templates/Function.h"
 
@@ -38,5 +39,34 @@ namespace UE::Fragments::Isolate
 			const float Current = Bucket.PerInstanceSMCustomData[i * Stride + FloorFilter::HiddenSlot];
 			return bWasHidden ? SlotValue(false, RestoreValue(LocalId)) : Current;
 		});
+	}
+
+	int32 ApplyToRoot(AFragment& BucketRoot, const TSet<int64>* Before,
+		TFunctionRef<float(int64)> OtherLayers, int32* OutChangedBuckets)
+	{
+		const TSet<int64>* After = BucketRoot.GetIsolateKeptLocalIds();
+		const TSet<int64>& HiddenOneByOne = BucketRoot.GetHiddenLocalIds();
+		auto Restore = [&](int64 LocalId) { return HiddenOneByOne.Contains(LocalId) ? 1.0f : OtherLayers(LocalId); };
+
+		int32 ChangedInstances = 0;
+		int32 ChangedBuckets = 0;
+		TArray<int64> LocalIds;
+		for (const TPair<FFragBucketKey, UHierarchicalInstancedStaticMeshComponent*>& Pair : BucketRoot.GetBuckets())
+		{
+			UHierarchicalInstancedStaticMeshComponent* HISMC = Pair.Value;
+			if (!IsValid(HISMC)) continue;
+
+			BucketRoot.GetAllLocalIdsForBucket(HISMC, LocalIds);
+			if (LocalIds.Num() == 0) continue;
+
+			const int32 Changed = ApplyToBucket(*HISMC, LocalIds, Before, After, Restore);
+			ChangedInstances += Changed;
+			ChangedBuckets += Changed > 0 ? 1 : 0;
+		}
+		if (OutChangedBuckets)
+		{
+			*OutChangedBuckets = ChangedBuckets;
+		}
+		return ChangedInstances;
 	}
 }

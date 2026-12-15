@@ -2,7 +2,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Spatial/FragmentRegistrationManager.h"   // ECellLodState
+#include "Spatial/FragmentRegistrationManager.h"   // ECellLodState, FCellRegistrationData
+
+struct FConvexVolume;
 
 namespace UE::Fragments::CellLod
 {
@@ -15,4 +17,9 @@ namespace UE::Fragments::CellLod
 
     /** A cell's state once its merge settles (finished or failed). */
     FRAGMENTSUNREAL_API ECellLodState StateWhenMergeSettles(ECellLodState Current);
+
+    /** One cell's target state for one view: the floor filter and an isolate first, then the frustum, the overrides (promote, isolate hold) and the distance band. */
+    FRAGMENTSUNREAL_API ECellLodState DecideCellTargetState(
+        const FCellRegistrationData& Cell, const FVector& CameraLocation, const FConvexVolume& ViewFrustum,
+        bool bDoFrustum, float PromoteCm, float HysteresisCm);
 }

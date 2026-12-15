@@ -2822,11 +2822,10 @@ void UFragmentsImporter::FinalizeSingleHISMBucket(const FFragBucketKey& Key, con
 	}
 
 	// Instances that stream in while an isolate is active start hidden when it leaves them out.
-	UFragmentModelWrapper* const* FilterWrapperPtr = FragmentModels.Find(CurrentBucketRoot->GetModelGuid());
-	const UFragmentModelWrapper* FilterWrapper = FilterWrapperPtr ? *FilterWrapperPtr : nullptr;
-	auto InitialSlot1 = [FilterWrapper](int64 LocalId)
+	const AFragment* IsolateRoot = CurrentBucketRoot;
+	auto InitialSlot1 = [IsolateRoot](int64 LocalId)
 	{
-		return (FilterWrapper && FilterWrapper->IsHiddenByIsolate(LocalId)) ? 1.f : 0.f;
+		return IsolateRoot->IsHiddenByIsolate(LocalId) ? 1.f : 0.f;
 	};
 
 	// ADD INSTANCES (shared path for both new and existing HISMCs)

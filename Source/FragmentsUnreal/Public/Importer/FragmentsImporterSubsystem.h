@@ -174,7 +174,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
 	void IsolateByAttribute(const FString& ModelGuid, const FString& AttributeName, const FString& AttributeValue, bool bExactMatch = true);
 
-	/** End the isolate. Hidden elements come back as the floor range and category filter want them; those two filters are left as they are. */
+	/** End the isolate. Hidden elements come back as the floor range and category filter want them, and one hidden with SetHiddenByLocalId stays hidden; the filters are left as they are. */
 	UFUNCTION(BlueprintCallable, Category = "Fragments|Visibility")
 	void ClearFilter(const FString& ModelGuid);
 

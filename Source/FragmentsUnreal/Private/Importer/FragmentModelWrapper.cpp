@@ -50,19 +50,9 @@ void UFragmentModelWrapper::ResetWrapper()
 	LocalIdToItem.Empty();
 	ClearRelationIndex();
 
-	IsolatedLocalIds.Empty();
-	bIsolateActive = false;
 	bFloorRangeSet = false;
 	bCategoryFilterSet = false;
 	FilterVisibleCategories.Empty();
-}
-
-TSet<int64> UFragmentModelWrapper::ExchangeIsolate(bool bActive, TSet<int64>&& Kept)
-{
-	TSet<int64> Previous = MoveTemp(IsolatedLocalIds);
-	IsolatedLocalIds = bActive ? MoveTemp(Kept) : TSet<int64>();
-	bIsolateActive = bActive;
-	return Previous;
 }
 
 void UFragmentModelWrapper::RememberFloorRange(int32 MinFloor, int32 MaxFloor)

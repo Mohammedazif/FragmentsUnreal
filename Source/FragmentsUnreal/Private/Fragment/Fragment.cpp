@@ -147,7 +147,8 @@ bool AFragment::SetHiddenByLocalId(int64 InLocalId, bool bIsHidden)
 	FFragInstanceArray* Arr = Root->LocalIdToInstance.Find(InLocalId);
 	if (!Arr) return false;
 
-	const float Value = bIsHidden ? 1.0f : 0.0f;
+	// An element the isolate leaves out stays hidden until ClearFilter.
+	const float Value = (bIsHidden || Root->IsHiddenByIsolate(InLocalId)) ? 1.0f : 0.0f;
 
 	TSet<UHierarchicalInstancedStaticMeshComponent*> DirtyOnce;
 	for (const FFragInstanceRef& Ref : Arr->Items)
@@ -184,7 +185,7 @@ void AFragment::ClearAllHISMHidden()
 			for (const FFragInstanceRef& Ref : Found->Items)
 			{
 				if (!Ref.Comp || Ref.InstanceIndex == INDEX_NONE) continue;
-				Ref.Comp->SetCustomDataValue(Ref.InstanceIndex, 1, 0.0f, false);
+				Ref.Comp->SetCustomDataValue(Ref.InstanceIndex, 1, IsHiddenByIsolate(HiddenId) ? 1.0f : 0.0f, false);
 				DirtyOnce.Add(Ref.Comp.Get());
 			}
 		}
@@ -212,8 +213,9 @@ void AFragment::ShowOnlyFloor(int64 InFloorId)
 		for (int32 i = 0; i < LUT->FloorKeys.Num(); i++)
 		{
 			const bool bFloorHidden = (LUT->FloorKeys[i] != InFloorId);
+			const bool bIsolated = LUT->LocalIds.IsValidIndex(i) && IsHiddenByIsolate(LUT->LocalIds[i]);
 			// Custom data slot [1] = hidden flag (1.0 = hidden, 0.0 = visible).
-			HISMC->SetCustomDataValue(i, 1, bFloorHidden ? 1.0f : 0.0f, /*bMarkRenderStateDirty=*/false);
+			HISMC->SetCustomDataValue(i, 1, (bFloorHidden || bIsolated) ? 1.0f : 0.0f, /*bMarkRenderStateDirty=*/false);
 
 			if (bFloorHidden && LUT->LocalIds.IsValidIndex(i))
 			{
@@ -265,7 +267,8 @@ void AFragment::SetFloorVisible(int64 InFloorId, bool bVisible)
 		{
 			if (LUT->FloorKeys[i] == InFloorId)
 			{
-				HISMC->SetCustomDataValue(i, 1, HiddenValue, false);
+				const bool bIsolated = LUT->LocalIds.IsValidIndex(i) && IsHiddenByIsolate(LUT->LocalIds[i]);
+				HISMC->SetCustomDataValue(i, 1, bIsolated ? 1.0f : HiddenValue, false);
 			}
 		}
 		HISMC->MarkRenderStateDirty();
@@ -300,7 +303,8 @@ void AFragment::ShowAllFloors()
 
 		for (int32 i = 0; i < LUT->FloorKeys.Num(); i++)
 		{
-			HISMC->SetCustomDataValue(i, 1, 0.0f, /*bMarkRenderStateDirty=*/false);
+			const bool bIsolated = LUT->LocalIds.IsValidIndex(i) && IsHiddenByIsolate(LUT->LocalIds[i]);
+			HISMC->SetCustomDataValue(i, 1, bIsolated ? 1.0f : 0.0f, /*bMarkRenderStateDirty=*/false);
 		}
 		HISMC->MarkRenderStateDirty();
 	}
@@ -481,6 +485,33 @@ int32 AFragment::AddHISMInstance(UStaticMesh* Mesh, UMaterialInterface* Mat, con
 	return NewIdx;
 }
 
+bool AFragment::IsLocalIdHidden(int64 InLocalId) const
+{
+	return HiddenElementLocalIds.Contains(InLocalId)
+		|| (IsHiddenByIsolate(InLocalId) && LocalIdToInstance.Contains(InLocalId));
+}
+
+int32 AFragment::GetHiddenCount() const
+{
+	int32 Count = HiddenElementLocalIds.Num();
+	if (bIsolateActive)
+	{
+		for (const TPair<int64, FFragInstanceArray>& Pair : LocalIdToInstance)
+		{
+			Count += (!IsolateKeptLocalIds.Contains(Pair.Key) && !HiddenElementLocalIds.Contains(Pair.Key)) ? 1 : 0;
+		}
+	}
+	return Count;
+}
+
+TSet<int64> AFragment::ExchangeIsolate(bool bActive, TSet<int64>&& Kept)
+{
+	TSet<int64> Previous = MoveTemp(IsolateKeptLocalIds);
+	IsolateKeptLocalIds = bActive ? MoveTemp(Kept) : TSet<int64>();
+	bIsolateActive = bActive;
+	return Previous;
+}
+
 bool AFragment::ResolveHitToLocalId(const FHitResult& Hit, int64& OutLocalId) const
 {
 	const auto* HISM = Cast<UHierarchicalInstancedStaticMeshComponent>(Hit.Component.Get());
@@ -495,8 +526,8 @@ bool AFragment::ResolveHitToLocalId(const FHitResult& Hit, int64& OutLocalId) co
 		if (Arr->LocalIds.IsValidIndex(Idx))
 		{
 			OutLocalId = Arr->LocalIds[Idx];
-			if (Root->HiddenElementLocalIds.Contains(OutLocalId)) return false;
-			// Hidden through slot 1 (an isolate or a floor filter): still in the trace, but not there to pick.
+			if (Root->HiddenElementLocalIds.Contains(OutLocalId) || Root->IsHiddenByIsolate(OutLocalId)) return false;
+			// Hidden through slot 1 (e.g. a cut floor): still in the trace, but not there to pick.
 			const int32 SlotIdx = Idx * HISM->NumCustomDataFloats + 1;
 			if (HISM->NumCustomDataFloats > 1 && HISM->PerInstanceSMCustomData.IsValidIndex(SlotIdx)
 				&& HISM->PerInstanceSMCustomData[SlotIdx] >= 1.0f) return false;

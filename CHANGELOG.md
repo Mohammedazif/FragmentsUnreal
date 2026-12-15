@@ -34,9 +34,13 @@
   the isolate. Only the elements whose state changes are written. Hidden
   elements stay hidden through floor and category filter changes, and
   `ClearFilter` brings back the floor range and category filter that were set.
+  An element hidden with `SetHiddenByLocalId` stays hidden after `ClearFilter`.
   A cell with nothing kept is skipped. A cell with some elements kept stays at
   full detail, and the model stays off its LOD2 proxy while an isolate is
   active. Elements that load later start hidden if the isolate leaves them out.
+- `IsLocalIdHidden` and `GetHiddenCount` include the elements an isolate
+  hides. `SetHiddenByLocalId`, `ClearAllHISMHidden`, `ShowOnlyFloor`,
+  `SetFloorVisible` and `ShowAllFloors` keep them hidden.
   `ResolveHitToLocalId` no longer returns an element that is fully hidden.
 
 ## [1.0.0] - 2026-10-23

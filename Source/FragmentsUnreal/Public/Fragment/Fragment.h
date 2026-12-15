@@ -143,9 +143,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") void ClearAllHISMHighlights();
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") bool SetHiddenByLocalId(int64 InLocalId, bool bIsHidden);
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") void ClearAllHISMHidden();
-	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") bool IsLocalIdHidden(int64 InLocalId) const { return HiddenElementLocalIds.Contains(InLocalId); }
-	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") int32 GetHiddenCount() const { return HiddenElementLocalIds.Num(); }
+	/** Hidden one by one, by ShowOnlyFloor, or by the model's isolate. */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") bool IsLocalIdHidden(int64 InLocalId) const;
+	/** Elements IsLocalIdHidden is true for. Walks every element while an isolate is active. */
+	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") int32 GetHiddenCount() const;
+	/** Hidden one by one or by ShowOnlyFloor; the isolate's hidden elements are not in it (see IsHiddenByIsolate). */
 	const TSet<int64>& GetHiddenLocalIds() const { return HiddenElementLocalIds; }
+
+	/** The model's isolate (UFragmentsImporterSubsystem::IsolateLocalIds), kept on the bucket root: the kept elements, or null when none is active. */
+	const TSet<int64>* GetIsolateKeptLocalIds() const { return bIsolateActive ? &IsolateKeptLocalIds : nullptr; }
+	/** True when an active isolate leaves this element out. */
+	bool IsHiddenByIsolate(int64 InLocalId) const { return bIsolateActive && !IsolateKeptLocalIds.Contains(InLocalId); }
+	/** Starts (bActive) or ends the isolate and returns the previous kept set; read GetIsolateKeptLocalIds first for whether one was active. Writes nothing. */
+	TSet<int64> ExchangeIsolate(bool bActive, TSet<int64>&& Kept);
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") void ShowOnlyFloor(int64 InFloorId);
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") void SetFloorVisible(int64 FloorKey, bool bVisible);
 	UFUNCTION(BlueprintCallable, Category = "Fragments|HISM") void ShowAllFloors();
@@ -248,6 +258,9 @@ private:
 	UPROPERTY() TMap<int64, FFragInstanceArray> LocalIdToInstance;
 	UPROPERTY() TSet<int64> HighlightedLocalIds;
 	UPROPERTY() TSet<int64> HiddenElementLocalIds;
+	// The isolate: runtime state, not saved with the level.
+	TSet<int64> IsolateKeptLocalIds;
+	bool bIsolateActive = false;
 
 	/** Currently active floor filter (-1 = no filter). */
 	UPROPERTY() int64 ActiveFloorId = INDEX_NONE;
